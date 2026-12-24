@@ -1,0 +1,1016 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ApiClient,
+  clearToken,
+  getDefaultApiUrl,
+  getStoredToken,
+  saveApiUrl,
+  saveToken,
+} from './api';
+import {
+  DEVICE_ID_REGEX,
+  PLAN_META,
+  PLANS,
+  type DashboardStats,
+  type LicenseEventRecord,
+  type LicensePlan,
+  type LicenseRecord,
+  type VerifyResponse,
+} from './types';
+
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <button type="button" className="btn btn-sm" onClick={handleCopy}>
+      {copied ? 'Copied!' : label}
+    </button>
+  );
+}
+
+function getEffectiveStatus(lic: LicenseRecord): 'ACTIVE' | 'EXPIRED' | 'REVOKED' {
+  if (lic.status === 'REVOKED') return 'REVOKED';
+  if (Date.parse(lic.exp) < Date.now()) return 'EXPIRED';
+  return 'ACTIVE';
+}
+
+export default function App() {
+  const [apiUrl, setApiUrl] = useState(getDefaultApiUrl);
+  const [token, setToken] = useState<string | null>(getStoredToken);
+  const [remember, setRemember] = useState(false);
+  const [loginTokenInput, setLoginTokenInput] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginLoading, setLoginLoading] = useState(false);
+
+  const client = useMemo(
+    () => (token ? new ApiClient(apiUrl, token) : null),
+    [apiUrl, token],
+  );
+
+  // Dashboard state
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [licenses, setLicenses] = useState<LicenseRecord[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [planFilter, setPlanFilter] = useState('');
+
+  // Modals
+  const [showIssueModal, setShowIssueModal] = useState(false);
+  const [detailData, setDetailData] = useState<{
+    license: LicenseRecord;
+    events: LicenseEventRecord[];
+  } | null>(null);
+  const [renewTarget, setRenewTarget] = useState<LicenseRecord | null>(null);
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [publicKeyInfo, setPublicKeyInfo] = useState<{
+    spkiBase64: string;
+    pem: string;
+  } | null>(null);
+
+  const handleLogout = useCallback(() => {
+    clearToken();
+    setToken(null);
+    setStats(null);
+    setLicenses([]);
+  }, []);
+
+  const loadDashboard = useCallback(async () => {
+    if (!client) return;
+    setLoading(true);
+    setBannerError(null);
+    try {
+      const [statsRes, listRes] = await Promise.all([
+        client.getStats(),
+        client.listLicenses({
+          q: search.trim() || undefined,
+          status: statusFilter || undefined,
+          plan: planFilter || undefined,
+          limit: 100,
+        }),
+      ]);
+      setStats(statsRes);
+      setLicenses(listRes.items);
+      setTotal(listRes.total);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load data';
+      if (msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+        handleLogout();
+        setLoginError('Session expired or invalid ADMIN_TOKEN.');
+      } else {
+        setBannerError(msg);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [client, search, statusFilter, planFilter, handleLogout]);
+
+  useEffect(() => {
+    if (client) {
+      void loadDashboard();
+    }
+  }, [client, loadDashboard]);
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setLoginLoading(true);
+    try {
+      const cleanUrl = saveApiUrl(apiUrl);
+      const cleanToken = loginTokenInput.trim();
+      if (!cleanToken) {
+        throw new Error('Please enter your ADMIN_TOKEN.');
+      }
+      const testClient = new ApiClient(cleanUrl, cleanToken);
+      await testClient.checkAuth();
+      saveToken(cleanToken, remember);
+      setApiUrl(cleanUrl);
+      setToken(cleanToken);
+      setLoginTokenInput('');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const openDetail = async (lid: string) => {
+    if (!client) return;
+    try {
+      const res = await client.getLicense(lid);
+      setDetailData({ license: res.license, events: res.events });
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'Failed to load license');
+    }
+  };
+
+  const handleRevoke = async (lic: LicenseRecord) => {
+    if (!client) return;
+    const reason = window.prompt(
+      `Revoke license ${lic.lid} (${lic.cust})? Enter optional reason:`,
+      'Revoked by administrator',
+    );
+    if (reason === null) return;
+    try {
+      await client.revokeLicense(lic.lid, reason);
+      await loadDashboard();
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'Failed to revoke');
+    }
+  };
+
+  const handleReactivate = async (lic: LicenseRecord) => {
+    if (!client) return;
+    if (!window.confirm(`Reactivate license ${lic.lid}?`)) return;
+    try {
+      await client.reactivateLicense(lic.lid);
+      await loadDashboard();
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'Failed to reactivate');
+    }
+  };
+
+  const openPublicKey = async () => {
+    try {
+      const c = client ?? new ApiClient(apiUrl, '');
+      const res = await c.getPublicKey();
+      setPublicKeyInfo({ spkiBase64: res.spkiBase64, pem: res.pem });
+    } catch (err) {
+      setBannerError(
+        err instanceof Error ? err.message : 'Failed to fetch public key',
+      );
+    }
+  };
+
+  if (!token) {
+    return (
+      <div className="login-wrap">
+        <form className="login-card" onSubmit={handleLoginSubmit}>
+          <div className="brand" style={{ marginBottom: 20 }}>
+            <div className="brand-badge">DVX</div>
+            <div>
+              <h1>DVX-CLM Admin Portal</h1>
+              <p>DevOpsVaultX Central License Manager</p>
+            </div>
+          </div>
+
+          {loginError && <div className="alert alert-error">{loginError}</div>}
+
+          <div className="field">
+            <label htmlFor="api-url">Worker API Base URL</label>
+            <input
+              id="api-url"
+              className="input mono"
+              type="url"
+              required
+              placeholder="https://dvx-clm-worker.<subdomain>.workers.dev"
+              value={apiUrl}
+              onChange={(e) => setApiUrl(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="admin-token">Admin Bearer Token</label>
+            <input
+              id="admin-token"
+              className="input mono"
+              type="password"
+              required
+              placeholder="Enter ADMIN_TOKEN"
+              value={loginTokenInput}
+              onChange={(e) => setLoginTokenInput(e.target.value)}
+            />
+          </div>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            Remember token in localStorage (otherwise sessionStorage)
+          </label>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            disabled={loginLoading}
+          >
+            {loginLoading ? 'Verifying...' : 'Sign In'}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-badge">DVX</div>
+          <div>
+            <h1>DVX-CLM Admin Portal</h1>
+            <p className="mono">{apiUrl}</p>
+          </div>
+        </div>
+
+        <div className="actions-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setShowVerifyModal(true)}
+          >
+            Verify License
+          </button>
+          <button type="button" className="btn" onClick={openPublicKey}>
+            Public Key
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowIssueModal(true)}
+          >
+            + Issue License
+          </button>
+          <button type="button" className="btn" onClick={handleLogout}>
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      {bannerError && <div className="alert alert-error">{bannerError}</div>}
+
+      <section className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-label">Total Licenses</div>
+          <div className="kpi-value">{stats?.total ?? '—'}</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Active</div>
+          <div className="kpi-value" style={{ color: '#6ee7b7' }}>
+            {stats?.active ?? '—'}
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Expiring ≤ 30d</div>
+          <div className="kpi-value" style={{ color: '#fcd34d' }}>
+            {stats?.expiringSoon ?? '—'}
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Expired</div>
+          <div className="kpi-value" style={{ color: '#fbbf24' }}>
+            {stats?.expired ?? '—'}
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Revoked</div>
+          <div className="kpi-value" style={{ color: '#fca5a5' }}>
+            {stats?.revoked ?? '—'}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="toolbar">
+          <input
+            className="input search-input"
+            placeholder="Search by License ID, Customer, Device ID, App..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select
+            className="select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">All Statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="EXPIRED">Expired</option>
+            <option value="REVOKED">Revoked</option>
+          </select>
+          <select
+            className="select"
+            value={planFilter}
+            onChange={(e) => setPlanFilter(e.target.value)}
+          >
+            <option value="">All Plans</option>
+            {PLANS.map((p) => (
+              <option key={p} value={p}>
+                {p} ({PLAN_META[p].days}d)
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void loadDashboard()}
+            disabled={loading}
+          >
+            {loading ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>License ID</th>
+                <th>Customer</th>
+                <th>App</th>
+                <th>Device ID</th>
+                <th>Plan</th>
+                <th>Expires (UTC)</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {licenses.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: 32 }}>
+                    <span className="muted">
+                      {loading ? 'Loading licenses...' : 'No licenses found.'}
+                    </span>
+                  </td>
+                </tr>
+              ) : (
+                licenses.map((lic) => {
+                  const eff = getEffectiveStatus(lic);
+                  return (
+                    <tr key={lic.lid}>
+                      <td className="mono">{lic.lid}</td>
+                      <td>
+                        <div>{lic.cust}</div>
+                        {lic.email && <div className="muted">{lic.email}</div>}
+                      </td>
+                      <td className="mono">{lic.app}</td>
+                      <td className="mono">{lic.dev}</td>
+                      <td>
+                        <span className="badge badge-plan">{lic.plan}</span>
+                      </td>
+                      <td className="mono">{lic.exp}</td>
+                      <td>
+                        <span
+                          className={`badge ${
+                            eff === 'ACTIVE'
+                              ? 'badge-active'
+                              : eff === 'EXPIRED'
+                                ? 'badge-expired'
+                                : 'badge-revoked'
+                          }`}
+                        >
+                          {eff}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="actions-row">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => void openDetail(lic.lid)}
+                          >
+                            Bundle
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => setRenewTarget(lic)}
+                          >
+                            Renew
+                          </button>
+                          {lic.status === 'ACTIVE' ? (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              onClick={() => void handleRevoke(lic)}
+                            >
+                              Revoke
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              onClick={() => void handleReactivate(lic)}
+                            >
+                              Reactivate
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div
+          style={{
+            padding: '10px 16px',
+            borderTop: '1px solid var(--border)',
+            fontSize: '0.8rem',
+            color: 'var(--text-muted)',
+          }}
+        >
+          Showing {licenses.length} of {total} licenses
+        </div>
+      </section>
+
+      {showIssueModal && client && (
+        <IssueLicenseModal
+          client={client}
+          onClose={() => setShowIssueModal(false)}
+          onIssued={(created) => {
+            setShowIssueModal(false);
+            void loadDashboard();
+            setDetailData({ license: created, events: [] });
+          }}
+        />
+      )}
+
+      {renewTarget && client && (
+        <RenewLicenseModal
+          client={client}
+          license={renewTarget}
+          onClose={() => setRenewTarget(null)}
+          onRenewed={(updated) => {
+            setRenewTarget(null);
+            void loadDashboard();
+            setDetailData({ license: updated, events: [] });
+          }}
+        />
+      )}
+
+      {detailData && (
+        <LicenseDetailModal
+          license={detailData.license}
+          events={detailData.events}
+          onClose={() => setDetailData(null)}
+        />
+      )}
+
+      {showVerifyModal && (
+        <VerifyLicenseModal
+          client={client ?? new ApiClient(apiUrl, '')}
+          onClose={() => setShowVerifyModal(false)}
+        />
+      )}
+
+      {publicKeyInfo && (
+        <div className="modal-backdrop" onClick={() => setPublicKeyInfo(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Ed25519 Verification Public Key</h2>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setPublicKeyInfo(null)}
+              >
+                Close
+              </button>
+            </div>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Embed this public key in your client applications to verify DVX-CLM
+              licenses offline.
+            </p>
+            <div className="field">
+              <div className="code-header">
+                <span>SPKI Base64</span>
+                <CopyButton text={publicKeyInfo.spkiBase64} />
+              </div>
+              <div className="code-box">{publicKeyInfo.spkiBase64}</div>
+            </div>
+            <div className="field">
+              <div className="code-header">
+                <span>PEM Format</span>
+                <CopyButton text={publicKeyInfo.pem} />
+              </div>
+              <div className="code-box">{publicKeyInfo.pem}</div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IssueLicenseModal({
+  client,
+  onClose,
+  onIssued,
+}: {
+  client: ApiClient;
+  onClose: () => void;
+  onIssued: (lic: LicenseRecord) => void;
+}) {
+  const [app, setApp] = useState('retail-pos');
+  const [dev, setDev] = useState('');
+  const [allowWildcard, setAllowWildcard] = useState(false);
+  const [plan, setPlan] = useState<LicensePlan>('ANNUAL_1Y');
+  const [cust, setCust] = useState('');
+  const [email, setEmail] = useState('');
+  const [notes, setNotes] = useState('');
+  const [customLid, setCustomLid] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const normalizedDev = dev.trim().toUpperCase();
+  const isDevValid =
+    (normalizedDev === '*' && allowWildcard) ||
+    DEVICE_ID_REGEX.test(normalizedDev);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!isDevValid) {
+      setError(
+        allowWildcard
+          ? 'Device ID must match DVXCLM-XXX-XXXX or *.'
+          : 'Device ID must match DVXCLM-XXX-XXXX (e.g. DVXCLM-A1B-2C3D).',
+      );
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await client.issueLicense({
+        lid: customLid.trim() || undefined,
+        app: app.trim().toLowerCase(),
+        dev: normalizedDev,
+        plan,
+        cust: cust.trim(),
+        email: email.trim() || undefined,
+        notes: notes.trim() || undefined,
+        allowWildcard,
+      });
+      onIssued(res.license);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to issue license');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Issue New License</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
+        <form onSubmit={handleSubmit}>
+          <div className="grid-2">
+            <div className="field">
+              <label>App Identifier *</label>
+              <input
+                className="input mono"
+                required
+                placeholder="retail-pos"
+                value={app}
+                onChange={(e) => setApp(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label>Plan *</label>
+              <select
+                className="select"
+                value={plan}
+                onChange={(e) => setPlan(e.target.value as LicensePlan)}
+              >
+                {PLANS.map((p) => (
+                  <option key={p} value={p}>
+                    {p} — {PLAN_META[p].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="field">
+            <label>Client Device ID (DVXCLM-XXX-XXXX) *</label>
+            <input
+              className="input mono"
+              required
+              placeholder="DVXCLM-A1B-2C3D"
+              value={dev}
+              onChange={(e) => setDev(e.target.value)}
+            />
+          </div>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allowWildcard}
+              onChange={(e) => setAllowWildcard(e.target.checked)}
+            />
+            Allow wildcard device (`*`) — unchecked by default for hardware binding
+          </label>
+
+          <div className="grid-2">
+            <div className="field">
+              <label>Customer / Organization Name *</label>
+              <input
+                className="input"
+                required
+                placeholder="Om Sai Brand Home"
+                value={cust}
+                onChange={(e) => setCust(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label>Customer Email (optional)</label>
+              <input
+                className="input"
+                type="email"
+                placeholder="owner@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="field">
+              <label>Custom License ID (optional, auto-generated if blank)</label>
+              <input
+                className="input mono"
+                placeholder="LIC-2026-0001"
+                value={customLid}
+                onChange={(e) => setCustomLid(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label>Internal Notes (optional)</label>
+              <input
+                className="input"
+                placeholder="Invoice # / POS terminal info"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="actions-row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Signing & Issuing...' : 'Issue & Sign License'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function RenewLicenseModal({
+  client,
+  license,
+  onClose,
+  onRenewed,
+}: {
+  client: ApiClient;
+  license: LicenseRecord;
+  onClose: () => void;
+  onRenewed: (lic: LicenseRecord) => void;
+}) {
+  const [plan, setPlan] = useState<LicensePlan>(license.plan);
+  const [dev, setDev] = useState(license.dev);
+  const [allowWildcard, setAllowWildcard] = useState(license.dev === '*');
+  const [extendFromCurrent, setExtendFromCurrent] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await client.renewLicense(license.lid, {
+        plan,
+        dev: dev.trim().toUpperCase(),
+        allowWildcard,
+        extendFromCurrent,
+      });
+      onRenewed(res.license);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to renew license');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Renew {license.lid}</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
+        <form onSubmit={handleSubmit}>
+          <div className="field">
+            <label>Renewal Plan</label>
+            <select
+              className="select"
+              value={plan}
+              onChange={(e) => setPlan(e.target.value as LicensePlan)}
+            >
+              {PLANS.map((p) => (
+                <option key={p} value={p}>
+                  {p} — {PLAN_META[p].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label>Device ID</label>
+            <input
+              className="input mono"
+              required
+              value={dev}
+              onChange={(e) => setDev(e.target.value)}
+            />
+          </div>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={allowWildcard}
+              onChange={(e) => setAllowWildcard(e.target.checked)}
+            />
+            Allow wildcard device (`*`)
+          </label>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={extendFromCurrent}
+              onChange={(e) => setExtendFromCurrent(e.target.checked)}
+            />
+            Extend from current expiry ({license.exp}) if not yet expired
+          </label>
+
+          <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Renewing...' : 'Renew & Re-Sign'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function LicenseDetailModal({
+  license,
+  events,
+  onClose,
+}: {
+  license: LicenseRecord;
+  events: LicenseEventRecord[];
+  onClose: () => void;
+}) {
+  const bundleJson = JSON.stringify({
+    payload: license.payload,
+    sig: license.sig,
+  });
+
+  const downloadBundle = () => {
+    const blob = new Blob([bundleJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${license.lid}.lic.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>
+            <span className="mono">{license.lid}</span> — {license.cust}
+          </h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="field">
+          <div className="code-header">
+            <span>Combined Bundle JSON (1-Paste Format)</span>
+            <div className="actions-row">
+              <CopyButton text={bundleJson} label="Copy Bundle" />
+              <button type="button" className="btn btn-sm" onClick={downloadBundle}>
+                Download .lic.json
+              </button>
+            </div>
+          </div>
+          <div className="code-box">{bundleJson}</div>
+        </div>
+
+        <div className="field">
+          <div className="code-header">
+            <span>Compact Payload (UTF-8 Minified JSON)</span>
+            <CopyButton text={license.payload} label="Copy Payload" />
+          </div>
+          <div className="code-box">{license.payload}</div>
+        </div>
+
+        <div className="field">
+          <div className="code-header">
+            <span>Ed25519 Signature (Base64)</span>
+            <CopyButton text={license.sig} label="Copy Sig" />
+          </div>
+          <div className="code-box">{license.sig}</div>
+        </div>
+
+        {events.length > 0 && (
+          <div className="field" style={{ marginTop: 18 }}>
+            <label>Audit Trail</label>
+            <div className="code-box">
+              {events
+                .map(
+                  (ev) =>
+                    `[${ev.created_at}] ${ev.event_type}${ev.details ? ` — ${ev.details}` : ''}`,
+                )
+                .join('\n')}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function VerifyLicenseModal({
+  client,
+  onClose,
+}: {
+  client: ApiClient;
+  onClose: () => void;
+}) {
+  const [bundleInput, setBundleInput] = useState('');
+  const [payloadInput, setPayloadInput] = useState('');
+  const [sigInput, setSigInput] = useState('');
+  const [result, setResult] = useState<VerifyResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setResult(null);
+    setLoading(true);
+    try {
+      const res = await client.verifyLicense(
+        bundleInput.trim()
+          ? { bundle: bundleInput.trim() }
+          : { payload: payloadInput.trim(), sig: sigInput.trim() },
+      );
+      setResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Verify License Payload / Bundle</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
+        <form onSubmit={handleVerify}>
+          <div className="field">
+            <label>Combined Bundle JSON (optional if payload + sig provided)</label>
+            <textarea
+              className="textarea mono"
+              rows={3}
+              placeholder='{"payload":"...","sig":"..."}'
+              value={bundleInput}
+              onChange={(e) => setBundleInput(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>OR Separate Payload</label>
+            <textarea
+              className="textarea mono"
+              rows={2}
+              placeholder='{"lid":"LIC-2026-0001",...}'
+              value={payloadInput}
+              onChange={(e) => setPayloadInput(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Separate Ed25519 Signature (Base64)</label>
+            <input
+              className="input mono"
+              placeholder="Base64 signature"
+              value={sigInput}
+              onChange={(e) => setSigInput(e.target.value)}
+            />
+          </div>
+
+          <button type="submit" className="btn btn-primary" disabled={loading}>
+            {loading ? 'Verifying...' : 'Verify Signature & Status'}
+          </button>
+        </form>
+
+        {result && (
+          <div style={{ marginTop: 16 }}>
+            <div
+              className={`alert ${result.valid ? 'alert-success' : 'alert-error'}`}
+            >
+              <strong>{result.valid ? 'VALID LICENSE' : 'INVALID / INACTIVE'}</strong>{' '}
+              — Signature: {result.signatureValid ? 'OK' : 'FAILED'} | Expired:{' '}
+              {result.isExpired ? 'YES' : 'NO'} | DB Status: {result.dbStatus}
+            </div>
+            {result.decoded && (
+              <div className="code-box">
+                {JSON.stringify(result.decoded, null, 2)}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

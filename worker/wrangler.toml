@@ -1,0 +1,18 @@
+name = "dvx-clm-worker"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[vars]
+# Comma-separated list of allowed CORS origins.
+# Update with your GitHub Pages origin, e.g. "https://sachinthokal.github.io,http://localhost:5173"
+ALLOWED_ORIGIN = "https://sachinthokal.github.io,http://localhost:5173"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dvx-clm-db"
+database_id = "d25b4ac6-3671-486e-b4d6-a273ea0d7ecc"
+migrations_dir = "migrations"
+
+# Secrets (set via `wrangler secret put <NAME>`, NEVER commit values):
+# - ED25519_PRIVATE_KEY : PKCS8 Base64-encoded Ed25519 private key
+# - ADMIN_TOKEN         : Bearer token for Admin UI authentication
