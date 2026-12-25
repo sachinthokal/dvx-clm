@@ -38,6 +38,47 @@ function getEffectiveStatus(lic: LicenseRecord): 'ACTIVE' | 'EXPIRED' | 'REVOKED
   return 'ACTIVE';
 }
 
+function buildClientReply(license: LicenseRecord) {
+  const bundleJson = JSON.stringify({
+    payload: license.payload,
+    sig: license.sig,
+  });
+  const planLabel = PLAN_META[license.plan]?.label ?? license.plan;
+  const emailSubject = `DVX-CLM License Issued — ${license.lid} (${license.cust})`;
+  const clientReplyText = [
+    `Hello ${license.cust},`,
+    '',
+    'Your DevOpsVaultX (DVX-CLM) software license has been issued. Please use the details below to activate your application:',
+    '',
+    `• License ID: ${license.lid}`,
+    `• App ID: ${license.app}`,
+    `• Device ID: ${license.dev}`,
+    `• Plan: ${license.plan} (${planLabel})`,
+    `• Valid Until (UTC): ${license.exp}`,
+    '',
+    '--- Option 1: Combined Bundle (1-Paste Activation) ---',
+    bundleJson,
+    '',
+    '--- Option 2: Separate Payload & Signature ---',
+    `Payload:\n${license.payload}`,
+    '',
+    `Signature:\n${license.sig}`,
+    '',
+    'If you need any assistance, just reply to this message.',
+    '',
+    'Best regards,',
+    'DevOpsVaultX Licensing Team',
+  ].join('\n');
+
+  return {
+    bundleJson,
+    clientReplyText,
+    mailtoHref: `mailto:${encodeURIComponent(license.email ?? '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(clientReplyText)}`,
+    gmailHref: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(license.email ?? '')}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(clientReplyText)}`,
+    whatsappHref: `https://wa.me/?text=${encodeURIComponent(clientReplyText)}`,
+  };
+}
+
 export default function App() {
   const [apiUrl, setApiUrl] = useState(getDefaultApiUrl);
   const [token, setToken] = useState<string | null>(getStoredToken);
@@ -413,39 +454,62 @@ export default function App() {
                         </span>
                       </td>
                       <td>
-                        <div className="actions-row">
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => void openDetail(lic.lid)}
-                          >
-                            Bundle
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => setRenewTarget(lic)}
-                          >
-                            Renew
-                          </button>
-                          {lic.status === 'ACTIVE' ? (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-danger"
-                              onClick={() => void handleRevoke(lic)}
-                            >
-                              Revoke
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              onClick={() => void handleReactivate(lic)}
-                            >
-                              Reactivate
-                            </button>
-                          )}
-                        </div>
+                        {(() => {
+                          const reply = buildClientReply(lic);
+                          return (
+                            <div className="table-actions">
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                onClick={() => void openDetail(lic.lid)}
+                              >
+                                Bundle
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                onClick={() => setRenewTarget(lic)}
+                              >
+                                Renew
+                              </button>
+                              <a
+                                className="btn btn-primary btn-xs"
+                                href={reply.gmailHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Send reply via Gmail"
+                              >
+                                Gmail
+                              </a>
+                              <a
+                                className="btn btn-xs btn-whatsapp"
+                                href={reply.whatsappHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Send reply via WhatsApp"
+                              >
+                                WhatsApp
+                              </a>
+                              {lic.status === 'ACTIVE' ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-xs btn-danger"
+                                  onClick={() => void handleRevoke(lic)}
+                                >
+                                  Revoke
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="btn btn-xs"
+                                  onClick={() => void handleReactivate(lic)}
+                                >
+                                  Reactivate
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );
@@ -837,41 +901,8 @@ function LicenseDetailModal({
   events: LicenseEventRecord[];
   onClose: () => void;
 }) {
-  const bundleJson = JSON.stringify({
-    payload: license.payload,
-    sig: license.sig,
-  });
-
-  const planLabel = PLAN_META[license.plan]?.label ?? license.plan;
-  const emailSubject = `DVX-CLM License Issued — ${license.lid} (${license.cust})`;
-  const clientReplyText = [
-    `Hello ${license.cust},`,
-    '',
-    'Your DevOpsVaultX (DVX-CLM) software license has been issued. Please use the details below to activate your application:',
-    '',
-    `• License ID: ${license.lid}`,
-    `• App ID: ${license.app}`,
-    `• Device ID: ${license.dev}`,
-    `• Plan: ${license.plan} (${planLabel})`,
-    `• Valid Until (UTC): ${license.exp}`,
-    '',
-    '--- Option 1: Combined Bundle (1-Paste Activation) ---',
-    bundleJson,
-    '',
-    '--- Option 2: Separate Payload & Signature ---',
-    `Payload:\n${license.payload}`,
-    '',
-    `Signature:\n${license.sig}`,
-    '',
-    'If you need any assistance, just reply to this message.',
-    '',
-    'Best regards,',
-    'DevOpsVaultX Licensing Team',
-  ].join('\n');
-
-  const mailtoHref = `mailto:${encodeURIComponent(license.email ?? '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(clientReplyText)}`;
-  const gmailHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(license.email ?? '')}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(clientReplyText)}`;
-  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(clientReplyText)}`;
+  const { bundleJson, clientReplyText, mailtoHref, gmailHref, whatsappHref } =
+    buildClientReply(license);
 
   const downloadBundle = () => {
     const blob = new Blob([bundleJson], { type: 'application/json' });

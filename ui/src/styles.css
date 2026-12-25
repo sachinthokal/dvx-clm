@@ -150,6 +150,25 @@ body {
   font-size: 0.78rem;
 }
 
+.btn-xs {
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.btn-whatsapp {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
 /* KPI Grid */
 .kpi-grid {
   display: grid;
