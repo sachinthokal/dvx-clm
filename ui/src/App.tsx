@@ -38,6 +38,20 @@ function getEffectiveStatus(lic: LicenseRecord): 'ACTIVE' | 'EXPIRED' | 'REVOKED
   return 'ACTIVE';
 }
 
+function downloadBundleFile(license: LicenseRecord) {
+  const bundleJson = JSON.stringify({
+    payload: license.payload,
+    sig: license.sig,
+  });
+  const blob = new Blob([bundleJson], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${license.lid}.lic.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function buildClientReply(license: LicenseRecord) {
   const bundleJson = JSON.stringify({
     payload: license.payload,
@@ -489,7 +503,8 @@ export default function App() {
                                 href={reply.gmailHref}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                title="Send reply via Gmail"
+                                title="Downloads .lic.json & opens Gmail compose"
+                                onClick={() => downloadBundleFile(lic)}
                               >
                                 Gmail
                               </a>
@@ -498,7 +513,8 @@ export default function App() {
                                 href={reply.whatsappHref}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                title="Send reply via WhatsApp"
+                                title="Downloads .lic.json & opens WhatsApp"
+                                onClick={() => downloadBundleFile(lic)}
                               >
                                 WhatsApp
                               </a>
@@ -967,16 +983,6 @@ function LicenseDetailModal({
   const { bundleJson, clientReplyText, mailtoHref, gmailHref, whatsappHref } =
     buildClientReply(license);
 
-  const downloadBundle = () => {
-    const blob = new Blob([bundleJson], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${license.lid}.lic.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -991,7 +997,7 @@ function LicenseDetailModal({
 
         <div className="field">
           <div className="code-header">
-            <span>Send License Reply to Client</span>
+            <span>Send License Reply (auto-downloads {license.lid}.lic.json to attach)</span>
             <CopyButton text={clientReplyText} label="Copy Full Reply" />
           </div>
           <div className="actions-row">
@@ -1001,6 +1007,7 @@ function LicenseDetailModal({
               target="_blank"
               rel="noopener noreferrer"
               style={{ textDecoration: 'none' }}
+              onClick={() => downloadBundleFile(license)}
             >
               Send via Gmail
             </a>
@@ -1008,19 +1015,17 @@ function LicenseDetailModal({
               className="btn btn-sm"
               href={mailtoHref}
               style={{ textDecoration: 'none' }}
+              onClick={() => downloadBundleFile(license)}
             >
               Open Mail App
             </a>
             <a
-              className="btn btn-sm"
+              className="btn btn-sm btn-whatsapp"
               href={whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                textDecoration: 'none',
-                borderColor: 'rgba(16, 185, 129, 0.45)',
-                color: '#6ee7b7',
-              }}
+              style={{ textDecoration: 'none' }}
+              onClick={() => downloadBundleFile(license)}
             >
               Send via WhatsApp
             </a>
@@ -1032,7 +1037,11 @@ function LicenseDetailModal({
             <span>Combined Bundle JSON (1-Paste Format)</span>
             <div className="actions-row">
               <CopyButton text={bundleJson} label="Copy Bundle" />
-              <button type="button" className="btn btn-sm" onClick={downloadBundle}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => downloadBundleFile(license)}
+              >
                 Download .lic.json
               </button>
             </div>
