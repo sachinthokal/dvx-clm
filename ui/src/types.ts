@@ -7,13 +7,43 @@ export type LicensePlan =
 
 export const PLAN_META: Record<
   LicensePlan,
-  { label: string; days: number; badge: string }
+  { label: string; days: number; badge: string; priceInr: string; note: string }
 > = {
-  TRIAL_14D: { label: 'Trial (14 Days)', days: 14, badge: '14D' },
-  SHORT_30D: { label: 'Short (30 Days)', days: 30, badge: '30D' },
-  ANNUAL_1Y: { label: 'Annual (1 Year)', days: 365, badge: '1Y' },
-  BIENNIAL_2Y: { label: 'Biennial (2 Years)', days: 730, badge: '2Y' },
-  LONG_3Y: { label: 'Long (3 Years)', days: 1095, badge: '3Y' },
+  TRIAL_14D: {
+    label: '14 Days Trial',
+    days: 14,
+    badge: '14D',
+    priceInr: '₹2,500',
+    note: 'Onboarding & live shop trial',
+  },
+  SHORT_30D: {
+    label: '30 Days',
+    days: 30,
+    badge: '30D',
+    priceInr: '₹5,000',
+    note: 'Monthly single-terminal access',
+  },
+  ANNUAL_1Y: {
+    label: '1 Year',
+    days: 365,
+    badge: '1Y',
+    priceInr: '₹10,000',
+    note: 'Best value standard annual plan',
+  },
+  BIENNIAL_2Y: {
+    label: '2 Years',
+    days: 730,
+    badge: '2Y',
+    priceInr: '₹20,000',
+    note: 'Extended 24-month license',
+  },
+  LONG_3Y: {
+    label: '3 Years',
+    days: 1095,
+    badge: '3Y',
+    priceInr: '₹30,000',
+    note: 'Long-term 36-month enterprise',
+  },
 };
 
 export const PLANS = Object.keys(PLAN_META) as LicensePlan[];
