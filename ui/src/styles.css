@@ -58,11 +58,17 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+}
+
+.brand > div {
+  min-width: 0;
 }
 
 .brand-badge {
   width: 40px;
   height: 40px;
+  flex-shrink: 0;
   border-radius: 10px;
   background: linear-gradient(135deg, #6366f1, #10b981);
   display: grid;
@@ -83,6 +89,7 @@ body {
   margin: 0;
   font-size: 0.82rem;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .actions-row {
@@ -399,4 +406,82 @@ tr:hover td {
 .muted {
   color: var(--text-muted);
   font-size: 0.82rem;
+}
+
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+  .container {
+    padding: 16px 14px 36px;
+  }
+
+  .topbar {
+    gap: 12px;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+  }
+
+  .topbar .actions-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .kpi-card {
+    padding: 12px 14px;
+  }
+
+  .kpi-card:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .kpi-value {
+    font-size: 1.45rem;
+  }
+
+  .toolbar {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .toolbar .search-input {
+    flex: 1 1 100%;
+  }
+
+  .toolbar .select,
+  .toolbar .btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+
+  .login-card {
+    padding: 20px 16px;
+  }
+
+  .modal-backdrop {
+    padding: 12px;
+  }
+
+  .modal {
+    padding: 16px;
+    max-height: 92vh;
+  }
+
+  .modal-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
