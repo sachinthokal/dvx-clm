@@ -99,6 +99,11 @@ body {
   align-items: center;
 }
 
+.topbar .actions-row .btn {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -417,6 +422,87 @@ tr:hover td {
 
 .modal-sm {
   max-width: 440px;
+}
+
+.modal-lg {
+  max-width: 860px;
+}
+
+.plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.plan-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.plan-card:hover {
+  transform: translateY(-3px);
+}
+
+.plan-card.plan-TRIAL_14D {
+  background: linear-gradient(155deg, rgba(6, 182, 212, 0.18), rgba(15, 23, 42, 0.95) 65%);
+  border-color: rgba(6, 182, 212, 0.4);
+}
+.plan-card.plan-TRIAL_14D:hover {
+  border-color: #22d3ee;
+  box-shadow: 0 10px 28px rgba(6, 182, 212, 0.18);
+}
+
+.plan-card.plan-SHORT_30D {
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.18), rgba(15, 23, 42, 0.95) 65%);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+.plan-card.plan-SHORT_30D:hover {
+  border-color: #fbbf24;
+  box-shadow: 0 10px 28px rgba(245, 158, 11, 0.18);
+}
+
+.plan-card.plan-ANNUAL_1Y {
+  background: linear-gradient(155deg, rgba(99, 102, 241, 0.28), rgba(139, 92, 246, 0.12) 45%, rgba(15, 23, 42, 0.96) 75%);
+  border-color: rgba(99, 102, 241, 0.65);
+  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.18);
+}
+.plan-card.plan-ANNUAL_1Y:hover {
+  border-color: #818cf8;
+  box-shadow: 0 12px 32px rgba(99, 102, 241, 0.28);
+}
+
+.plan-card.plan-BIENNIAL_2Y {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.2), rgba(15, 23, 42, 0.95) 65%);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+.plan-card.plan-BIENNIAL_2Y:hover {
+  border-color: #34d399;
+  box-shadow: 0 10px 28px rgba(16, 185, 129, 0.2);
+}
+
+.plan-card.plan-LONG_3Y {
+  background: linear-gradient(155deg, rgba(236, 72, 153, 0.2), rgba(168, 85, 247, 0.1) 45%, rgba(15, 23, 42, 0.95) 75%);
+  border-color: rgba(236, 72, 153, 0.45);
+}
+.plan-card.plan-LONG_3Y:hover {
+  border-color: #f472b6;
+  box-shadow: 0 10px 28px rgba(236, 72, 153, 0.2);
+}
+
+.plan-price {
+  font-size: 1.65rem;
+  font-weight: 800;
+  color: #fff;
+  margin: 4px 0;
 }
 
 .modal-header {

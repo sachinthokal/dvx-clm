@@ -154,6 +154,9 @@ export default function App() {
 
   // Modals
   const [showIssueModal, setShowIssueModal] = useState(false);
+  const [issueInitialPlan, setIssueInitialPlan] =
+    useState<LicensePlan>('ANNUAL_1Y');
+  const [showPlansModal, setShowPlansModal] = useState(false);
   const [detailData, setDetailData] = useState<{
     license: LicenseRecord;
     events: LicenseEventRecord[];
@@ -334,6 +337,13 @@ export default function App() {
           <button
             type="button"
             className="btn"
+            onClick={() => setShowPlansModal(true)}
+          >
+            Plans
+          </button>
+          <button
+            type="button"
+            className="btn"
             onClick={() => setShowVerifyModal(true)}
           >
             Verify License
@@ -344,7 +354,10 @@ export default function App() {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setShowIssueModal(true)}
+            onClick={() => {
+              setIssueInitialPlan('ANNUAL_1Y');
+              setShowIssueModal(true);
+            }}
           >
             + Issue License
           </button>
@@ -570,11 +583,23 @@ export default function App() {
       {showIssueModal && client && (
         <IssueLicenseModal
           client={client}
+          initialPlan={issueInitialPlan}
           onClose={() => setShowIssueModal(false)}
           onIssued={(created) => {
             setShowIssueModal(false);
             void loadDashboard();
             setDetailData({ license: created, events: [] });
+          }}
+        />
+      )}
+
+      {showPlansModal && (
+        <PlansModal
+          onClose={() => setShowPlansModal(false)}
+          onSelectPlan={(selectedPlan) => {
+            setShowPlansModal(false);
+            setIssueInitialPlan(selectedPlan);
+            setShowIssueModal(true);
           }}
         />
       )}
@@ -689,17 +714,19 @@ export default function App() {
 
 function IssueLicenseModal({
   client,
+  initialPlan = 'ANNUAL_1Y',
   onClose,
   onIssued,
 }: {
   client: ApiClient;
+  initialPlan?: LicensePlan;
   onClose: () => void;
   onIssued: (lic: LicenseRecord) => void;
 }) {
   const [app, setApp] = useState('retail-pos');
   const [dev, setDev] = useState('');
   const [allowWildcard, setAllowWildcard] = useState(false);
-  const [plan, setPlan] = useState<LicensePlan>('ANNUAL_1Y');
+  const [plan, setPlan] = useState<LicensePlan>(initialPlan);
   const [cust, setCust] = useState('');
   const [email, setEmail] = useState('');
   const [notes, setNotes] = useState('');
@@ -1321,6 +1348,72 @@ function ConfirmActionModal({
           >
             {submitting ? 'Processing...' : confirmLabel}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlansModal({
+  onClose,
+  onSelectPlan,
+}: {
+  onClose: () => void;
+  onSelectPlan: (plan: LicensePlan) => void;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>DVX-CLM License Plans & Pricing</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <div className="plans-grid">
+          {PLANS.map((p) => {
+            const meta = PLAN_META[p];
+            const isPopular = p === 'ANNUAL_1Y';
+            return (
+              <div
+                key={p}
+                className={`plan-card plan-${p}${isPopular ? ' popular' : ''}`}
+              >
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <span className="badge badge-plan">{p}</span>
+                    {isPopular && (
+                      <span className="badge badge-active">POPULAR</span>
+                    )}
+                  </div>
+                  <h3 style={{ margin: '10px 0 2px', fontSize: '1.05rem' }}>
+                    {meta.label}
+                  </h3>
+                  <div className="plan-price">{meta.priceInr}</div>
+                  <p className="muted" style={{ margin: 0 }}>
+                    {meta.days} Days • {meta.note}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${isPopular ? 'btn-primary' : ''}`}
+                  style={{ width: '100%', textTransform: 'uppercase' }}
+                  onClick={() => onSelectPlan(p)}
+                >
+                  Issue This Plan
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
