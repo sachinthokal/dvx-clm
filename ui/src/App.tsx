@@ -44,30 +44,59 @@ function buildClientReply(license: LicenseRecord) {
     sig: license.sig,
   });
   const planLabel = PLAN_META[license.plan]?.label ?? license.plan;
-  const emailSubject = `DVX-CLM License Issued — ${license.lid} (${license.cust})`;
+  const expDateReadable = new Date(license.exp).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    timeZone: 'UTC',
+  });
+  const isRevoked = license.status === 'REVOKED';
+  const emailSubject = isRevoked
+    ? `[Notice] DVX-CLM License Revoked — ${license.lid} (${license.cust})`
+    : `✅ Software License Activated — ${license.lid} (${license.cust})`;
+
   const clientReplyText = [
     `Hello ${license.cust},`,
     '',
-    'Your DevOpsVaultX (DVX-CLM) software license has been issued. Please use the details below to activate your application:',
+    isRevoked
+      ? '⚠️ This is a notification that your DevOpsVaultX (DVX-CLM) software license has been REVOKED.'
+      : '🎉 Great news! Your DevOpsVaultX (DVX-CLM) software license has been issued and is ready for activation.',
     '',
-    `• License ID: ${license.lid}`,
-    `• App ID: ${license.app}`,
-    `• Device ID: ${license.dev}`,
-    `• Plan: ${license.plan} (${planLabel})`,
-    `• Valid Until (UTC): ${license.exp}`,
+    '━━━━━━━━━━━━━━━━━━━━━━',
+    '📋 LICENSE SUMMARY',
+    '━━━━━━━━━━━━━━━━━━━━━━',
+    `• License ID : ${license.lid}`,
+    `• Application: ${license.app}`,
+    `• Device ID  : ${license.dev}`,
+    `• Plan       : ${planLabel} (${license.plan})`,
+    `• Valid Until: ${expDateReadable} (${license.exp})`,
+    `• Status     : ${license.status}`,
     '',
-    '--- Option 1: Combined Bundle (1-Paste Activation) ---',
-    bundleJson,
-    '',
-    '--- Option 2: Separate Payload & Signature ---',
-    `Payload:\n${license.payload}`,
-    '',
-    `Signature:\n${license.sig}`,
-    '',
-    'If you need any assistance, just reply to this message.',
+    ...(isRevoked
+      ? []
+      : [
+          '━━━━━━━━━━━━━━━━━━━━━━',
+          '🚀 HOW TO ACTIVATE',
+          '━━━━━━━━━━━━━━━━━━━━━━',
+          '1. Open your application and go to License / Activation.',
+          '2. Paste the Combined Bundle below (1-click paste), OR enter Payload & Signature separately.',
+          '3. Click Activate.',
+          '',
+          '▶ OPTION 1: Combined Bundle (Recommended)',
+          bundleJson,
+          '',
+          '▶ OPTION 2: Separate Payload & Signature',
+          `Payload:\n${license.payload}`,
+          '',
+          `Signature:\n${license.sig}`,
+          '',
+        ]),
+    '━━━━━━━━━━━━━━━━━━━━━━',
+    'Need help? Just reply to this message and we will assist you right away.',
     '',
     'Best regards,',
     'DevOpsVaultX Licensing Team',
+    'https://devopsvaultx.com',
   ].join('\n');
 
   return {
@@ -111,6 +140,10 @@ export default function App() {
     events: LicenseEventRecord[];
   } | null>(null);
   const [renewTarget, setRenewTarget] = useState<LicenseRecord | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<LicenseRecord | null>(null);
+  const [reactivateTarget, setReactivateTarget] =
+    useState<LicenseRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LicenseRecord | null>(null);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [publicKeyInfo, setPublicKeyInfo] = useState<{
     spkiBase64: string;
@@ -190,32 +223,6 @@ export default function App() {
       setDetailData({ license: res.license, events: res.events });
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Failed to load license');
-    }
-  };
-
-  const handleRevoke = async (lic: LicenseRecord) => {
-    if (!client) return;
-    const reason = window.prompt(
-      `Revoke license ${lic.lid} (${lic.cust})? Enter optional reason:`,
-      'Revoked by administrator',
-    );
-    if (reason === null) return;
-    try {
-      await client.revokeLicense(lic.lid, reason);
-      await loadDashboard();
-    } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to revoke');
-    }
-  };
-
-  const handleReactivate = async (lic: LicenseRecord) => {
-    if (!client) return;
-    if (!window.confirm(`Reactivate license ${lic.lid}?`)) return;
-    try {
-      await client.reactivateLicense(lic.lid);
-      await loadDashboard();
-    } catch (err) {
-      setBannerError(err instanceof Error ? err.message : 'Failed to reactivate');
     }
   };
 
@@ -494,18 +501,27 @@ export default function App() {
                                 <button
                                   type="button"
                                   className="btn btn-xs btn-danger"
-                                  onClick={() => void handleRevoke(lic)}
+                                  onClick={() => setRevokeTarget(lic)}
                                 >
                                   Revoke
                                 </button>
                               ) : (
-                                <button
-                                  type="button"
-                                  className="btn btn-xs"
-                                  onClick={() => void handleReactivate(lic)}
-                                >
-                                  Reactivate
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn-xs"
+                                    onClick={() => setReactivateTarget(lic)}
+                                  >
+                                    Reactivate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-xs btn-danger"
+                                    onClick={() => setDeleteTarget(lic)}
+                                  >
+                                    Delete
+                                  </button>
+                                </>
                               )}
                             </div>
                           );
@@ -551,6 +567,48 @@ export default function App() {
             setRenewTarget(null);
             void loadDashboard();
             setDetailData({ license: updated, events: [] });
+          }}
+        />
+      )}
+
+      {revokeTarget && client && (
+        <RevokeLicenseModal
+          client={client}
+          license={revokeTarget}
+          onClose={() => setRevokeTarget(null)}
+          onRevoked={() => {
+            setRevokeTarget(null);
+            void loadDashboard();
+          }}
+        />
+      )}
+
+      {reactivateTarget && client && (
+        <ConfirmActionModal
+          title={`Reactivate ${reactivateTarget.lid}?`}
+          message={`This will restore ACTIVE status for ${reactivateTarget.cust} (${reactivateTarget.dev}).`}
+          confirmLabel="Reactivate License"
+          confirmVariant="primary"
+          onClose={() => setReactivateTarget(null)}
+          onConfirm={async () => {
+            await client.reactivateLicense(reactivateTarget.lid);
+            setReactivateTarget(null);
+            await loadDashboard();
+          }}
+        />
+      )}
+
+      {deleteTarget && client && (
+        <ConfirmActionModal
+          title={`Delete ${deleteTarget.lid}?`}
+          message={`Permanently delete revoked license for ${deleteTarget.cust} and its audit history from D1? This cannot be undone.`}
+          confirmLabel="Delete Permanently"
+          confirmVariant="danger"
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            await client.deleteLicense(deleteTarget.lid);
+            setDeleteTarget(null);
+            await loadDashboard();
           }}
         />
       )}
@@ -1110,6 +1168,146 @@ function VerifyLicenseModal({
             )}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function RevokeLicenseModal({
+  client,
+  license,
+  onClose,
+  onRevoked,
+}: {
+  client: ApiClient;
+  license: LicenseRecord;
+  onClose: () => void;
+  onRevoked: () => void;
+}) {
+  const [reason, setReason] = useState('Revoked by administrator');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await client.revokeLicense(license.lid, reason.trim());
+      onRevoked();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke license');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>Revoke {license.lid}</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <p className="muted" style={{ marginTop: 0 }}>
+          Revoking license for <strong>{license.cust}</strong> (
+          <span className="mono">{license.dev}</span>). Once revoked, you can
+          reactivate or permanently delete it.
+        </p>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
+        <form onSubmit={handleSubmit}>
+          <div className="field">
+            <label htmlFor="revoke-reason">Revocation Reason (optional)</label>
+            <input
+              id="revoke-reason"
+              className="input"
+              placeholder="Revoked by administrator"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+
+          <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-danger"
+              disabled={submitting}
+            >
+              {submitting ? 'Revoking...' : 'Confirm Revoke'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmActionModal({
+  title,
+  message,
+  confirmLabel,
+  confirmVariant,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  confirmVariant: 'primary' | 'danger';
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleConfirm = async () => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>{title}</h2>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+
+        <p className="muted" style={{ marginTop: 0 }}>
+          {message}
+        </p>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
+        <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={`btn ${confirmVariant === 'danger' ? 'btn-danger' : 'btn-primary'}`}
+            disabled={submitting}
+            onClick={() => void handleConfirm()}
+          >
+            {submitting ? 'Processing...' : confirmLabel}
+          </button>
+        </div>
       </div>
     </div>
   );

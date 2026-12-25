@@ -182,6 +182,12 @@ export class ApiClient {
     });
   }
 
+  deleteLicense(lid: string): Promise<{ deleted: boolean; lid: string }> {
+    return this.request(`/api/licenses/${encodeURIComponent(lid)}`, {
+      method: 'DELETE',
+    });
+  }
+
   verifyLicense(body: {
     payload?: string;
     sig?: string;

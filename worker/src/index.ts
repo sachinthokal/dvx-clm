@@ -695,6 +695,24 @@ export default {
 
           return jsonResponse({ license: updated }, 200, corsHeaders);
         }
+
+        // 12. Delete Revoked License (cleanup)
+        if (request.method === 'DELETE' && !action) {
+          if (existing.status !== 'REVOKED') {
+            return errorResponse(
+              'Only REVOKED licenses can be deleted. Revoke the license first.',
+              400,
+              corsHeaders,
+            );
+          }
+
+          await env.DB.batch([
+            env.DB.prepare(`DELETE FROM license_events WHERE lid = ?`).bind(lid),
+            env.DB.prepare(`DELETE FROM licenses WHERE lid = ?`).bind(lid),
+          ]);
+
+          return jsonResponse({ deleted: true, lid }, 200, corsHeaders);
+        }
       }
 
       return errorResponse('Not Found', 404, corsHeaders);
