@@ -842,6 +842,37 @@ function LicenseDetailModal({
     sig: license.sig,
   });
 
+  const planLabel = PLAN_META[license.plan]?.label ?? license.plan;
+  const emailSubject = `DVX-CLM License Issued — ${license.lid} (${license.cust})`;
+  const clientReplyText = [
+    `Hello ${license.cust},`,
+    '',
+    'Your DevOpsVaultX (DVX-CLM) software license has been issued. Please use the details below to activate your application:',
+    '',
+    `• License ID: ${license.lid}`,
+    `• App ID: ${license.app}`,
+    `• Device ID: ${license.dev}`,
+    `• Plan: ${license.plan} (${planLabel})`,
+    `• Valid Until (UTC): ${license.exp}`,
+    '',
+    '--- Option 1: Combined Bundle (1-Paste Activation) ---',
+    bundleJson,
+    '',
+    '--- Option 2: Separate Payload & Signature ---',
+    `Payload:\n${license.payload}`,
+    '',
+    `Signature:\n${license.sig}`,
+    '',
+    'If you need any assistance, just reply to this message.',
+    '',
+    'Best regards,',
+    'DevOpsVaultX Licensing Team',
+  ].join('\n');
+
+  const mailtoHref = `mailto:${encodeURIComponent(license.email ?? '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(clientReplyText)}`;
+  const gmailHref = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(license.email ?? '')}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(clientReplyText)}`;
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(clientReplyText)}`;
+
   const downloadBundle = () => {
     const blob = new Blob([bundleJson], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -862,6 +893,44 @@ function LicenseDetailModal({
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Close
           </button>
+        </div>
+
+        <div className="field">
+          <div className="code-header">
+            <span>Send License Reply to Client</span>
+            <CopyButton text={clientReplyText} label="Copy Full Reply" />
+          </div>
+          <div className="actions-row">
+            <a
+              className="btn btn-primary btn-sm"
+              href={gmailHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ textDecoration: 'none' }}
+            >
+              Send via Gmail
+            </a>
+            <a
+              className="btn btn-sm"
+              href={mailtoHref}
+              style={{ textDecoration: 'none' }}
+            >
+              Open Mail App
+            </a>
+            <a
+              className="btn btn-sm"
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                textDecoration: 'none',
+                borderColor: 'rgba(16, 185, 129, 0.45)',
+                color: '#6ee7b7',
+              }}
+            >
+              Send via WhatsApp
+            </a>
+          </div>
         </div>
 
         <div className="field">
