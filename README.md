@@ -11,6 +11,7 @@ Powered by **Cloudflare Workers + D1** (Edge API) & **React + TypeScript + Vite*
 [![Admin UI](https://img.shields.io/badge/Admin%20UI-React%20%2B%20Vite-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://vitejs.dev/)
 [![Crypto](https://img.shields.io/badge/Signing-Ed25519%20WebCrypto-10B981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#-security-architecture)
 [![Hosted on GitHub Pages](https://img.shields.io/badge/Frontend-GitHub%20Pages-222222?style=for-the-badge&logo=github&logoColor=white)](https://pages.github.com/)
+[![License](https://img.shields.io/badge/License-Proprietary%20%7C%20All%20Rights%20Reserved-EF4444?style=for-the-badge)](#-license--ownership)
 
 [Admin Portal](https://clm.devopsvaultx.com/) • [API Health](https://clm-api.devopsvaultx.com/health) • [License Contract](#-universal-license-contract) • [API Reference](#-rest-api-reference) • [Deployment Guide](#-deployment--operations)
 
@@ -211,3 +212,13 @@ dvx-clm/
 │   └── vite.config.ts
 └── README.md
 ```
+
+---
+
+## ©️ License & Ownership
+
+**Copyright © 2026 DevOpsVaultX (Sachin Thokal). All Rights Reserved.**
+
+This repository and all source code, designs, and documentation contained herein are **Proprietary and Confidential** — see [LICENSE](LICENSE).  
+No permission is granted to copy, modify, fork, redistribute, sublicense, or use this software for any personal or commercial purpose without explicit written authorization from the copyright holder.
+
