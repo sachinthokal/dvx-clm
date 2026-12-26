@@ -9,21 +9,21 @@ import {
   PLAN_DAYS,
   serializeLicensePayload,
   SUPPORTED_PLANS,
-} from './contract.js';
-import { getCorsHeaders } from './cors.js';
+} from './contract.ts';
+import { getCorsHeaders } from './cors.ts';
 import {
   constantTimeEqual,
   derivePublicKeyFromPrivate,
   signPayload,
   verifyPayloadSignature,
-} from './crypto.js';
+} from './crypto.ts';
 import type {
   Env,
   LicenseEventRecord,
   LicensePayloadObject,
   LicenseRecord,
-} from './types.js';
-import { handleDownloadUpdate, handleLatestUpdate } from './updates.js';
+} from './types.ts';
+import { handleDownloadUpdate, handleLatestUpdate } from './updates.ts';
 
 function jsonResponse(
   data: unknown,
@@ -170,10 +170,19 @@ export default {
         let sig = body.sig;
 
         if ((!payload || !sig) && body.bundle) {
-          const parsedBundle =
-            typeof body.bundle === 'string'
-              ? (JSON.parse(body.bundle) as { payload?: string; sig?: string })
-              : body.bundle;
+          let parsedBundle: { payload?: string; sig?: string } | null = null;
+          if (typeof body.bundle === 'string') {
+            try {
+              parsedBundle = JSON.parse(body.bundle) as {
+                payload?: string;
+                sig?: string;
+              };
+            } catch {
+              return errorResponse('Invalid bundle JSON.', 400, corsHeaders);
+            }
+          } else {
+            parsedBundle = body.bundle;
+          }
           payload = parsedBundle?.payload;
           sig = parsedBundle?.sig;
         }
@@ -215,10 +224,11 @@ export default {
         const expMs = decoded?.exp ? Date.parse(decoded.exp) : Number.NaN;
         const isExpired = Number.isFinite(expMs) ? expMs < nowMs : true;
         const isRevoked = dbRecord?.status === 'REVOKED';
+        const isActiveInDb = dbRecord?.status === 'ACTIVE';
 
         return jsonResponse(
           {
-            valid: signatureValid && !isExpired && !isRevoked,
+            valid: signatureValid && !isExpired && !isRevoked && isActiveInDb,
             signatureValid,
             isExpired,
             isRevoked,
@@ -261,10 +271,10 @@ export default {
         const counts = await env.DB.prepare(
           `SELECT
             COUNT(*) AS total,
-            SUM(CASE WHEN status = 'ACTIVE' AND exp >= ? THEN 1 ELSE 0 END) AS active,
-            SUM(CASE WHEN status = 'ACTIVE' AND exp >= ? AND exp <= ? THEN 1 ELSE 0 END) AS expiringSoon,
-            SUM(CASE WHEN status = 'ACTIVE' AND exp < ? THEN 1 ELSE 0 END) AS expired,
-            SUM(CASE WHEN status = 'REVOKED' THEN 1 ELSE 0 END) AS revoked
+            COALESCE(SUM(CASE WHEN status = 'ACTIVE' AND exp >= ? THEN 1 ELSE 0 END), 0) AS active,
+            COALESCE(SUM(CASE WHEN status = 'ACTIVE' AND exp >= ? AND exp <= ? THEN 1 ELSE 0 END), 0) AS expiringSoon,
+            COALESCE(SUM(CASE WHEN status = 'ACTIVE' AND exp < ? THEN 1 ELSE 0 END), 0) AS expired,
+            COALESCE(SUM(CASE WHEN status = 'REVOKED' THEN 1 ELSE 0 END), 0) AS revoked
           FROM licenses`,
         )
           .bind(nowIso, nowIso, in30DaysIso, nowIso)
@@ -426,64 +436,73 @@ export default {
         const iat = formatUtcIsoSeconds(now);
         const exp = formatUtcIsoSeconds(computeExpiryDate(now, plan));
 
-        let lid = body.lid?.trim().toUpperCase();
-        if (lid) {
-          if (!LICENSE_ID_REGEX.test(lid)) {
-            return errorResponse(
-              'Invalid License ID format. Expected LIC-YYYY-NNNN (e.g. LIC-2026-0001).',
-              400,
-              corsHeaders,
-            );
-          }
-        } else {
-          lid = await generateNextLicenseId(env.DB, now.getUTCFullYear());
+        const customLid = body.lid?.trim().toUpperCase();
+        if (customLid && !LICENSE_ID_REGEX.test(customLid)) {
+          return errorResponse(
+            'Invalid License ID format. Expected LIC-YYYY-NNNN (e.g. LIC-2026-0001).',
+            400,
+            corsHeaders,
+          );
         }
-
-        const payloadObj: LicensePayloadObject = {
-          lid,
-          app,
-          dev: devCheck.dev,
-          plan,
-          exp,
-          cust,
-          iat,
-        };
-        const payload = serializeLicensePayload(payloadObj);
-        const sig = await signPayload(payload, env.ED25519_PRIVATE_KEY);
-        const bundle = buildCombinedBundle(payload, sig);
 
         const email = body.email?.trim() || null;
         const notes = body.notes?.trim() || null;
 
-        try {
-          await env.DB.prepare(
-            `INSERT INTO licenses (
-              lid, app, dev, plan, cust, email, notes, iat, exp, status, payload, sig, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
-          )
-            .bind(
-              lid,
-              app,
-              devCheck.dev,
-              plan,
-              cust,
-              email,
-              notes,
-              iat,
-              exp,
-              payload,
-              sig,
-              iat,
-              iat,
+        let lid = '';
+        let payload = '';
+        let sig = '';
+        const maxAttempts = customLid ? 1 : 3;
+
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          lid = customLid || (await generateNextLicenseId(env.DB, now.getUTCFullYear()));
+          const payloadObj: LicensePayloadObject = {
+            lid,
+            app,
+            dev: devCheck.dev,
+            plan,
+            exp,
+            cust,
+            iat,
+          };
+          payload = serializeLicensePayload(payloadObj);
+          sig = await signPayload(payload, env.ED25519_PRIVATE_KEY);
+
+          try {
+            await env.DB.prepare(
+              `INSERT INTO licenses (
+                lid, app, dev, plan, cust, email, notes, iat, exp, status, payload, sig, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
             )
-            .run();
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('UNIQUE')) {
-            return errorResponse(`License ID "${lid}" already exists.`, 409, corsHeaders);
+              .bind(
+                lid,
+                app,
+                devCheck.dev,
+                plan,
+                cust,
+                email,
+                notes,
+                iat,
+                exp,
+                payload,
+                sig,
+                iat,
+                iat,
+              )
+              .run();
+            break;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg.includes('UNIQUE')) {
+              if (attempt + 1 < maxAttempts) {
+                continue;
+              }
+              return errorResponse(`License ID "${lid}" already exists.`, 409, corsHeaders);
+            }
+            throw err;
           }
-          throw err;
         }
+
+        const bundle = buildCombinedBundle(payload, sig);
 
         await recordEvent(
           env.DB,
@@ -728,8 +747,8 @@ export default {
 
       return errorResponse('Not Found', 404, corsHeaders);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Internal Server Error';
-      return errorResponse(message, 500, corsHeaders);
+      console.error('Unhandled worker error:', err);
+      return errorResponse('Internal Server Error', 500, corsHeaders);
     }
   },
 };

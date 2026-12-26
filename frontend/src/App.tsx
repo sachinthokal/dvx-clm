@@ -19,15 +19,19 @@ import {
 } from './types';
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+    setTimeout(() => setStatus('idle'), 1600);
   };
   return (
     <button type="button" className="btn btn-sm" onClick={handleCopy}>
-      {copied ? 'Copied!' : label}
+      {status === 'copied' ? 'Copied!' : status === 'failed' ? 'Copy failed' : label}
     </button>
   );
 }
@@ -147,10 +151,13 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
-  // Filters
+  // Filters & Pagination
+  const PAGE_SIZE = 50;
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [planFilter, setPlanFilter] = useState('');
+  const [offset, setOffset] = useState(0);
 
   // Modals
   const [showIssueModal, setShowIssueModal] = useState(false);
@@ -179,21 +186,42 @@ export default function App() {
     setLicenses([]);
   }, []);
 
-  const loadDashboard = useCallback(async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const loadStats = useCallback(async () => {
+    if (!client) return;
+    try {
+      const statsRes = await client.getStats();
+      setStats(statsRes);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load stats';
+      if (msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+        handleLogout();
+        setLoginError('Session expired or invalid ADMIN_TOKEN.');
+      } else {
+        setBannerError(msg);
+      }
+    }
+  }, [client, handleLogout]);
+
+  const loadLicenses = useCallback(async () => {
     if (!client) return;
     setLoading(true);
     setBannerError(null);
     try {
-      const [statsRes, listRes] = await Promise.all([
-        client.getStats(),
-        client.listLicenses({
-          q: search.trim() || undefined,
-          status: statusFilter || undefined,
-          plan: planFilter || undefined,
-          limit: 100,
-        }),
-      ]);
-      setStats(statsRes);
+      const listRes = await client.listLicenses({
+        q: debouncedSearch || undefined,
+        status: statusFilter || undefined,
+        plan: planFilter || undefined,
+        limit: PAGE_SIZE,
+        offset,
+      });
       setLicenses(listRes.items);
       setTotal(listRes.total);
     } catch (err) {
@@ -207,13 +235,23 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [client, search, statusFilter, planFilter, handleLogout]);
+  }, [client, debouncedSearch, statusFilter, planFilter, offset, handleLogout]);
+
+  const loadDashboard = useCallback(async () => {
+    await Promise.all([loadStats(), loadLicenses()]);
+  }, [loadStats, loadLicenses]);
 
   useEffect(() => {
     if (client) {
-      void loadDashboard();
+      void loadStats();
     }
-  }, [client, loadDashboard]);
+  }, [client, loadStats]);
+
+  useEffect(() => {
+    if (client) {
+      void loadLicenses();
+    }
+  }, [client, loadLicenses]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -411,7 +449,10 @@ export default function App() {
           <select
             className="select"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setOffset(0);
+            }}
           >
             <option value="">All Statuses</option>
             <option value="ACTIVE">Active</option>
@@ -421,7 +462,10 @@ export default function App() {
           <select
             className="select"
             value={planFilter}
-            onChange={(e) => setPlanFilter(e.target.value)}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setOffset(0);
+            }}
           >
             <option value="">All Plans</option>
             {PLANS.map((p) => (
@@ -574,9 +618,35 @@ export default function App() {
             borderTop: '1px solid var(--border)',
             fontSize: '0.8rem',
             color: 'var(--text-muted)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
           }}
         >
-          Showing {licenses.length} of {total} licenses
+          <span>
+            Showing {licenses.length === 0 ? 0 : offset + 1}–{offset + licenses.length} of {total} licenses
+          </span>
+          {total > PAGE_SIZE && (
+            <div className="actions-row">
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={offset === 0 || loading}
+                onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs"
+                disabled={offset + PAGE_SIZE >= total || loading}
+                onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -588,7 +658,7 @@ export default function App() {
           onIssued={(created) => {
             setShowIssueModal(false);
             void loadDashboard();
-            setDetailData({ license: created, events: [] });
+            void openDetail(created.lid);
           }}
         />
       )}
@@ -612,7 +682,7 @@ export default function App() {
           onRenewed={(updated) => {
             setRenewTarget(null);
             void loadDashboard();
-            setDetailData({ license: updated, events: [] });
+            void openDetail(updated.lid);
           }}
         />
       )}

@@ -17,3 +17,4 @@ migrations_dir = "migrations"
 # - ED25519_PRIVATE_KEY : PKCS8 Base64-encoded Ed25519 private key
 # - ADMIN_TOKEN         : Bearer token for Admin UI authentication
 # - GITHUB_PAT          : GitHub Personal Access Token for private release downloads
+# - UPDATE_TOKEN_SECRET : Optional HMAC secret for short-lived download tokens (defaults to ED25519_PRIVATE_KEY)

@@ -17,16 +17,18 @@ export function getCorsHeaders(
   const origin = request.headers.get('Origin')?.replace(/\/+$/, '');
   const allowed = parseAllowedOrigins(allowedOriginEnv);
 
-  const allowOrigin =
-    origin && (allowed.includes('*') || allowed.includes(origin))
-      ? origin
-      : allowed[0] ?? 'http://localhost:5173';
-
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
+
+  if (origin && (allowed.includes('*') || allowed.includes(origin))) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  } else if (allowed.includes('*')) {
+    headers['Access-Control-Allow-Origin'] = '*';
+  }
+
+  return headers;
 }

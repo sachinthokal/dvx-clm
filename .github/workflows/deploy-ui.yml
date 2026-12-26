@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'ui/**'
+      - 'frontend/**'
       - '.github/workflows/deploy-ui.yml'
   workflow_dispatch:
 
@@ -29,14 +29,14 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        working-directory: ui
+        working-directory: frontend
         run: npm ci || npm install
 
       - name: Build UI
-        working-directory: ui
+        working-directory: frontend
         env:
           # Optional: set VITE_API_BASE_URL in GitHub Repository Variables
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -45,7 +45,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ui/dist
+          path: frontend/dist
 
   deploy:
     environment:

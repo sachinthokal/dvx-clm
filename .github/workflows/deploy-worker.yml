@@ -16,11 +16,11 @@ jobs:
           node-version: '22'
 
       - name: Install Worker dependencies
-        working-directory: worker
+        working-directory: backend
         run: npm ci || npm install
 
       - name: Typecheck & Test
-        working-directory: worker
+        working-directory: backend
         run: npm run typecheck && npm test
 
       - name: Deploy Cloudflare Worker
@@ -31,5 +31,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: worker
+          workingDirectory: backend
           command: deploy

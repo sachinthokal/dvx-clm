@@ -8,7 +8,7 @@ import type { Env, LicensePayloadObject } from './types.js';
 
 const GITHUB_OWNER_REPO = 'sachinthokal/retail-management-system';
 const GITHUB_API_BASE = `https://api.github.com/repos/${GITHUB_OWNER_REPO}`;
-const CLM_API_BASE_URL = 'https://clm-api.devopsvaultx.com';
+const EXPECTED_UPDATE_APP_ID = 'retail-management-system';
 const DOWNLOAD_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 interface GitHubReleaseAsset {
@@ -121,6 +121,10 @@ export async function validateActiveLicense(
     !decoded.dev ||
     typeof decoded.exp !== 'string'
   ) {
+    return { ok: false };
+  }
+
+  if (decoded.app !== EXPECTED_UPDATE_APP_ID) {
     return { ok: false };
   }
 
@@ -270,11 +274,13 @@ export async function handleLatestUpdate(
     getTokenSigningSecret(env),
   );
 
+  const apiBaseUrl = new URL(request.url).origin;
+
   return new Response(
     JSON.stringify({
       latestVersion: version,
-      downloadUrl: `${CLM_API_BASE_URL}/api/updates/download?token=${encodeURIComponent(token)}`,
-      releaseUrl: CLM_API_BASE_URL,
+      downloadUrl: `${apiBaseUrl}/api/updates/download?token=${encodeURIComponent(token)}`,
+      releaseUrl: apiBaseUrl,
       sha256,
       releaseNotes: release.body ?? '',
     }),
