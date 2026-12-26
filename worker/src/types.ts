@@ -56,5 +56,7 @@ export interface Env {
   DB: D1Database;
   ED25519_PRIVATE_KEY: string;
   ADMIN_TOKEN: string;
+  GITHUB_PAT: string;
+  UPDATE_TOKEN_SECRET?: string;
   ALLOWED_ORIGIN?: string;
 }

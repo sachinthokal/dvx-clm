@@ -23,6 +23,7 @@ import type {
   LicensePayloadObject,
   LicenseRecord,
 } from './types.js';
+import { handleDownloadUpdate, handleLatestUpdate } from './updates.js';
 
 function jsonResponse(
   data: unknown,
@@ -227,6 +228,16 @@ export default {
           200,
           corsHeaders,
         );
+      }
+
+      // 4. License-Gated Update Check Endpoint
+      if (request.method === 'POST' && path === '/api/updates/latest') {
+        return handleLatestUpdate(request, env, corsHeaders);
+      }
+
+      // 5. Short-Lived Token-Gated Installer Download Endpoint
+      if (request.method === 'GET' && path === '/api/updates/download') {
+        return handleDownloadUpdate(request, env, corsHeaders);
       }
 
       // --- Protected Admin Routes ---
